@@ -449,10 +449,6 @@ local function setSetting(key, value)
 end
 
 local defs = {
-	AutoDash = false,
-	AutoSide = "ALTERNATE",
-	AutoRange = 15,
-	AutoDelay = 2,
 	Range = 22,
 	Gap = 4,
 	Angle = 90,
@@ -465,11 +461,9 @@ local defs = {
 }
 
 local limits = {
-	AutoRange = {1, 100}, AutoDelay = {0.2, 60}, Range = {1, 100}, Gap = {1, 50},
+	Range = {1, 100}, Gap = {1, 50},
 	Angle = {10, 180}, Duration = {0.05, 3}, Cooldown = {0, 60}, CamSmoothDelay = {0, 10}, CamDuration = {0, 10},
 }
-
-local SIDE_MODES = {"ALTERNATE", "LEFT", "RIGHT", "RANDOM"}
 
 local function fixVal(key, value)
 	if type(value) ~= type(defs[key]) or value ~= value then
@@ -478,9 +472,6 @@ local function fixVal(key, value)
 	local lim = limits[key]
 	if lim then
 		return math.clamp(value, lim[1], lim[2])
-	end
-	if key == "AutoSide" and not table.find(SIDE_MODES, value) then
-		return defs[key]
 	end
 	return value
 end
@@ -536,14 +527,13 @@ local function makeBar(session)
 end
 
 local SIDE_ANIMS = { ["10480796021"] = 1, ["10480793962"] = -1 }
-local SIDE_ANIM_ID = { [1] = "rbxassetid://10480796021", [-1] = "rbxassetid://10480793962" }
 local STEP_NAME = "RXM_SideDash_Standalone"
 
 local function startDash(session)
 	local overlay = makeBar(session)
 	local active = nil
-	local lastDash, lastAuto, ignoreUntil = 0, 0, 0
-	local nextSide, cdToken = 1, 0
+	local lastDash = 0
+	local cdToken = 0
 
 	local function body(model)
 		local root = model and model:FindFirstChild("HumanoidRootPart")
@@ -761,53 +751,6 @@ local function startDash(session)
 		return true
 	end
 
-	local function pickSide()
-		if cfg.AutoSide == "LEFT" then
-			return -1
-		elseif cfg.AutoSide == "RIGHT" then
-			return 1
-		elseif cfg.AutoSide == "RANDOM" then
-			return math.random() < 0.5 and -1 or 1
-		end
-		return nextSide
-	end
-
-	local function performSide(char, dir)
-		local remote = char:FindFirstChild("Communicate")
-		if remote then
-			pcall(function()
-				remote:FireServer({
-					Dash = dir > 0 and Enum.KeyCode.D or Enum.KeyCode.A,
-					Key = Enum.KeyCode.Q,
-					Goal = "KeyPress",
-				})
-			end)
-		end
-		pcall(function()
-			local animator = char:FindFirstChildOfClass("Humanoid"):FindFirstChildOfClass("Animator")
-			local animation = Instance.new("Animation")
-			animation.AnimationId = SIDE_ANIM_ID[dir]
-			local animTrack = animator:LoadAnimation(animation)
-			animTrack.Priority = Enum.AnimationPriority.Action
-			animTrack:Play()
-		end)
-	end
-
-	session:connect(RunService.Heartbeat, function()
-		if not cfg.AutoDash or active or os.clock() - lastAuto < cfg.AutoDelay then return end
-		local char = LocalPlayer.Character
-		if not char or char:FindFirstChild("Freeze") or char:FindFirstChild("Ragdoll") then return end
-		local dir = pickSide()
-		ignoreUntil = os.clock() + 0.6
-		if start(dir, cfg.AutoRange) then
-			lastAuto = os.clock()
-			nextSide = -dir
-			performSide(char, dir)
-		else
-			ignoreUntil = 0
-		end
-	end)
-
 	local function hookChar(char)
 		local hum = char:WaitForChild("Humanoid", 10)
 		local animator = hum and hum:WaitForChild("Animator", 10)
@@ -815,7 +758,7 @@ local function startDash(session)
 		session:connect(animator.AnimationPlayed, function(animTrack)
 			local anim = animTrack.Animation
 			local id = anim and string.match(tostring(anim.AnimationId), "%d+")
-			if id and SIDE_ANIMS[id] and os.clock() >= ignoreUntil then
+			if id and SIDE_ANIMS[id] then
 				start(SIDE_ANIMS[id], cfg.Range)
 			end
 		end)
@@ -838,7 +781,7 @@ end
 
 Vol = (getSetting("UiSound", true) == false) and 0 or 1
 
-local WIN_W, HEADER_H, TABS_H, BODY_H, FOOTER_H = 296, 42, 38, 214, 26
+local WIN_W, HEADER_H, TABS_H, BODY_H, FOOTER_H = 296, 42, 38, 170, 26
 local FULL_H = HEADER_H + TABS_H + BODY_H + FOOTER_H
 
 local ConfirmText = "Are you sure you want to delete the script?"
@@ -1623,111 +1566,11 @@ local function addSavedToggle(parent, y, title, desc, key, divider)
 	end)
 end
 
-local function makeChip(parent, label, position, size)
-	local chip = new("TextButton", {
-		Position = position,
-		Size = size,
-		BackgroundColor3 = Theme.Steel,
-		BackgroundTransparency = 0.45,
-		BorderSizePixel = 0,
-		AutoButtonColor = false,
-		Text = label,
-		TextColor3 = Theme.Silver,
-		Font = FONT_BOLD,
-		TextSize = 10,
-		ClipsDescendants = true,
-	}, parent)
-	round(chip, UDim.new(0, 7))
-	local chipStroke = outline(chip, Theme.Steel, 1, 0.2)
-	local isOn = false
-	local function rest()
-		return isOn and 0 or 0.45
-	end
-	chip.MouseEnter:Connect(function()
-		if not isOn then tween(chip, 0.15, {BackgroundTransparency = 0.2}) end
-		tween(chipStroke, 0.15, {Color = Theme.Silver})
-	end)
-	chip.MouseLeave:Connect(function()
-		tween(chip, 0.2, {BackgroundTransparency = rest()})
-		tween(chipStroke, 0.2, {Color = Theme.Steel})
-	end)
-	chip.InputBegan:Connect(function(input)
-		if isPress(input) then
-			tween(chip, 0.08, {BackgroundTransparency = isOn and 0.2 or 0.1})
-			Fx.ripple(chip, input.Position, Theme.Aura, 0.75)
-		end
-	end)
-	chip.InputEnded:Connect(function(input)
-		if isPress(input) then tween(chip, 0.18, {BackgroundTransparency = rest()}) end
-	end)
-	local function setOn(state)
-		isOn = state == true
-		tween(chip, 0.15, {
-			BackgroundColor3 = isOn and Theme.Aura or Theme.Steel,
-			BackgroundTransparency = rest(),
-			TextColor3 = isOn and Theme.Ink or Theme.Silver,
-		})
-	end
-	return chip, setOn
-end
+local optCard = makeCard(mainPage, 74, 90)
+addSavedToggle(optCard, 0, "Hit on arrival", "M1 once you reach the side", "HitAtEnd", true)
+addSavedToggle(optCard, 44, "Cam smooth", "Camera moves with the dash", "CamSmooth", false)
 
-local function addChipIconOnly(chip, kind, color, hoverColor)
-	chip.Text = ""
-	local icon = makeIcon(kind, chip, 14, color)
-	icon.Position = UDim2.fromScale(0.5, 0.5)
-	local pop = new("UIScale", {Scale = 1}, icon)
-	chip.MouseEnter:Connect(function()
-		tween(icon, 0.15, {GroupColor3 = hoverColor or Theme.Aura})
-	end)
-	chip.MouseLeave:Connect(function()
-		tween(icon, 0.2, {GroupColor3 = color})
-	end)
-	chip.Activated:Connect(function()
-		pop.Scale = 0.55
-		tween(pop, 0.35, {Scale = 1}, Enum.EasingStyle.Back)
-	end)
-	return icon
-end
-
-local function makeButtonRow(parent, y, title, hint, buttonText, buttonWidth, onClick, divider, iconKind)
-	local row = new("Frame", {
-		Position = UDim2.new(0, 0, 0, y),
-		Size = UDim2.new(1, 0, 0, 44),
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		ClipsDescendants = true,
-	}, parent)
-	text(row, {
-		Text = title, Font = FONT_MEDIUM, TextSize = 13,
-		Position = UDim2.new(0, 6, 0, 5), Size = UDim2.new(1, -(buttonWidth + 24), 0, 18),
-	})
-	local hintLabel = text(row, {
-		Text = hint, TextSize = 11, TextColor3 = Theme.Mist,
-		Position = UDim2.new(0, 6, 0, 23), Size = UDim2.new(1, -(buttonWidth + 24), 0, 14),
-	})
-	if divider then addDivider(row) end
-	local button = makeChip(row, buttonText, UDim2.new(1, -(buttonWidth + 6), 0.5, -13), UDim2.fromOffset(buttonWidth, 26))
-	button.Activated:Connect(onClick)
-	if iconKind then
-		addChipIconOnly(button, iconKind, Theme.Silver, Theme.Aura)
-	end
-	return hintLabel, button
-end
-
-local optCard = makeCard(mainPage, 74, 134)
-addSavedToggle(optCard, 0, "Auto dash", "Dashes when enemy is close", "AutoDash", true)
-
-local sideHint, sideButton
-sideHint, sideButton = makeButtonRow(optCard, 44, "Auto side", "Direction of auto dash", cfg.AutoSide, 82, function()
-	local index = table.find(SIDE_MODES, cfg.AutoSide) or 1
-	persist("AutoSide", SIDE_MODES[index % #SIDE_MODES + 1])
-	sideButton.Text = cfg.AutoSide
-	uiTabSound()
-end, true)
-
-addSavedToggle(optCard, 88, "Cam smooth", "Camera moves with the dash", "CamSmooth", false)
-
-local cCard = makeCard(cfgPage, 0, 206)
+local cCard = makeCard(cfgPage, 0, BODY_H - 8)
 local cScroll = makeScroller(cCard, 500)
 new("UIPadding", {PaddingRight = UDim.new(0, 6)}, cScroll)
 
@@ -1737,11 +1580,8 @@ local function nextY()
 	rowY = rowY + 44
 	return y
 end
-addSavedToggle(cScroll, nextY(), "Hit on arrival", "M1 once you reach the side", "HitAtEnd", true)
 addInput(cScroll, nextY(), "Cam delay", "CamSmoothDelay", "Seconds after dash", true)
 addInput(cScroll, nextY(), "Cam time", "CamDuration", "Seconds, 0 = off", true)
-addInput(cScroll, nextY(), "Auto range", "AutoRange", "Studs to enemy", true)
-addInput(cScroll, nextY(), "Auto delay", "AutoDelay", "Seconds between dashes", true)
 addInput(cScroll, nextY(), "Target range", "Range", "Studs, manual dash", true)
 addInput(cScroll, nextY(), "Side distance", "Gap", "Studs from enemy", true)
 addInput(cScroll, nextY(), "Arc angle", "Angle", "Degrees, 10 - 180", true)
@@ -1773,8 +1613,6 @@ ResetBtn = makeActionButton(cScroll, rowY + 22, "RESET CONFIG", function()
 		persist(key, defs[key])
 		setSwitch(defs[key])
 	end
-	persist("AutoSide", defs.AutoSide)
-	sideButton.Text = cfg.AutoSide
 	resetToken = resetToken + 1
 	local token = resetToken
 	ResetBtn.Text = "CONFIG RESET"
